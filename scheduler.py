@@ -3,7 +3,7 @@ Community Health Screening Camp Scheduler - core logic.
 The website AND the callbot both call these same functions.
 """
 import sqlite3
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta, date, timezone
 
 DB_FILE = "camp.db"
 
@@ -50,6 +50,18 @@ def init_db():
         patient_id INTEGER NOT NULL REFERENCES patients(id),
         slot_id INTEGER NOT NULL REFERENCES slots(id),
         status TEXT NOT NULL DEFAULT 'booked',  -- booked / confirmed / cancelled
+        created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS scheduled_calls (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        patient_id INTEGER NOT NULL REFERENCES patients(id),
+        call_type TEXT NOT NULL,        -- 'booking' or 'reminder'
+        call_date TEXT NOT NULL,        -- YYYY-MM-DD, India time
+        call_time TEXT NOT NULL,        -- HH:MM, India time
+        status TEXT NOT NULL DEFAULT 'scheduled',  -- scheduled / in_progress / done / failed / cancelled
+        attempts INTEGER NOT NULL DEFAULT 0,
+        outcome TEXT,
         created_at TEXT NOT NULL
     );
 
@@ -285,3 +297,106 @@ def get_all_patients():
 def get_unbooked_patients():
     """Registered people with no active booking. The booking callbot will call these."""
     return [p for p in get_all_patients() if not p["slot_date"]]
+
+
+# ---------- SCHEDULED CALLS (the callbot only calls what is in here) ----------
+
+IST = timezone(timedelta(hours=5, minutes=30))   # India time, no daylight saving
+
+
+def now_ist():
+    """Current India time as a plain datetime. Codespaces runs in UTC, so never use datetime.now()."""
+    return datetime.now(IST).replace(tzinfo=None)
+
+
+def check_call_time(call_date, call_time):
+    """Is this a real date and time that has not already passed?"""
+    try:
+        when = datetime.strptime(f"{call_date} {call_time}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return False, "Pick a valid date and time."
+    if when < now_ist() - timedelta(minutes=1):
+        return False, "That date and time has already passed (India time)."
+    return True, ""
+
+
+def schedule_call(patient_id, call_type, call_date, call_time):
+    """Add one call to the queue. Returns (True, message) or (False, reason)."""
+    if call_type == "reminder" and not get_active_booking(patient_id):
+        return False, "has no booking, so there is nothing to remind them about."
+    conn = get_conn()
+    dup = conn.execute("""
+        SELECT 1 FROM scheduled_calls
+        WHERE patient_id=? AND call_type=? AND call_date=? AND call_time=? AND status='scheduled'
+    """, (patient_id, call_type, call_date, call_time)).fetchone()
+    if dup:
+        conn.close()
+        return False, "is already scheduled for that time."
+    conn.execute(
+        "INSERT INTO scheduled_calls (patient_id, call_type, call_date, call_time, created_at) VALUES (?,?,?,?,?)",
+        (patient_id, call_type, call_date, call_time, now_ist().isoformat(timespec="seconds")))
+    conn.commit()
+    conn.close()
+    return True, "Scheduled."
+
+
+def get_scheduled_calls(limit=100):
+    """For the admin page: upcoming calls first (soonest first), then finished ones (newest first)."""
+    conn = get_conn()
+    rows = conn.execute("""
+        SELECT c.id, c.call_type, c.call_date, c.call_time, c.status, c.attempts, c.outcome,
+               p.name, p.phone
+        FROM scheduled_calls c JOIN patients p ON p.id = c.patient_id
+        ORDER BY CASE c.status WHEN 'scheduled' THEN 0 ELSE 1 END,
+                 CASE c.status WHEN 'scheduled' THEN c.call_date || ' ' || c.call_time END ASC,
+                 c.call_date DESC, c.call_time DESC
+        LIMIT ?
+    """, (limit,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def cancel_scheduled_call(call_id):
+    """Cancel a call that has not started yet."""
+    conn = get_conn()
+    cur = conn.execute(
+        "UPDATE scheduled_calls SET status='cancelled' WHERE id=? AND status='scheduled'", (call_id,))
+    conn.commit()
+    conn.close()
+    if cur.rowcount == 0:
+        return False, "Only upcoming calls can be cancelled."
+    return True, "Call cancelled."
+
+
+def get_due_calls():
+    """Calls whose date and time have arrived and that have not started. The calling script uses this."""
+    now = now_ist().strftime("%Y-%m-%d %H:%M")
+    conn = get_conn()
+    rows = conn.execute("""
+        SELECT c.id, c.patient_id, c.call_type, c.call_date, c.call_time,
+               p.name, p.phone, p.language
+        FROM scheduled_calls c JOIN patients p ON p.id = c.patient_id
+        WHERE c.status='scheduled' AND (c.call_date || ' ' || c.call_time) <= ?
+        ORDER BY c.call_date, c.call_time
+    """, (now,)).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def claim_call(call_id):
+    """Mark a call as in progress. Returns False if someone else already took it, so no double calls."""
+    conn = get_conn()
+    cur = conn.execute(
+        "UPDATE scheduled_calls SET status='in_progress', attempts=attempts+1 WHERE id=? AND status='scheduled'",
+        (call_id,))
+    conn.commit()
+    conn.close()
+    return cur.rowcount == 1
+
+
+def finish_scheduled_call(call_id, status, outcome=""):
+    """Record how a call ended. status: done / failed."""
+    conn = get_conn()
+    conn.execute("UPDATE scheduled_calls SET status=?, outcome=? WHERE id=?", (status, outcome, call_id))
+    conn.commit()
+    conn.close()

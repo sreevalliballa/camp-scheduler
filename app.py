@@ -139,7 +139,8 @@ def admin():
     waiting = len([x for x in people if not x["slot_date"]])
     return render_template("admin.html", camp=camp, summary=summary,
                            bookings=bookings, calls=calls,
-                           people=people, waiting=waiting)
+                           people=people, waiting=waiting,
+                           scheduled=s.get_scheduled_calls())
 
 
 @app.route("/admin/create-camp", methods=["POST"])
@@ -183,6 +184,54 @@ def admin_add_patient():
     else:
         s.register_patient(name, phone, int(age) if age else None, language)
         flash(f"{name} added. They are waiting for a slot.")
+    return redirect(url_for("admin"))
+
+
+@app.route("/admin/schedule-calls", methods=["POST"])
+@admin_required
+def admin_schedule_calls():
+    call_type = request.form.get("call_type", "booking")
+    call_date = request.form.get("call_date", "")
+    call_time = request.form.get("call_time", "")
+    language = request.form.get("language", "English")
+    lines = [ln.strip() for ln in request.form.get("people", "").splitlines() if ln.strip()]
+
+    if call_type not in ("booking", "reminder"):
+        flash("Pick a call type.")
+        return redirect(url_for("admin"))
+    if not lines:
+        flash("Add at least one person.")
+        return redirect(url_for("admin"))
+    ok, msg = s.check_call_time(call_date, call_time)
+    if not ok:
+        flash(msg)
+        return redirect(url_for("admin"))
+
+    done, problems = 0, []
+    for line in lines:
+        name, _, raw_phone = line.replace("\t", ",").rpartition(",")
+        name, phone = name.strip(), clean_phone(raw_phone)
+        if not name or not phone:
+            problems.append(f"Skipped '{line}': write it as  name, 10-digit phone")
+            continue
+        pid = s.register_patient(name, phone, None, language)
+        ok, msg = s.schedule_call(pid, call_type, call_date, call_time)
+        if ok:
+            done += 1
+        else:
+            problems.append(f"{name} {msg}")
+
+    flash(f"{done} call(s) scheduled for {call_date} at {call_time} (India time).")
+    for problem in problems[:10]:
+        flash(problem)
+    return redirect(url_for("admin"))
+
+
+@app.route("/admin/cancel-call/<int:call_id>", methods=["POST"])
+@admin_required
+def admin_cancel_call(call_id):
+    ok, msg = s.cancel_scheduled_call(call_id)
+    flash(msg)
     return redirect(url_for("admin"))
 
 

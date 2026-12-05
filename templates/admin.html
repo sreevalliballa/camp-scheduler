@@ -47,6 +47,48 @@
   <button type="submit">Add person</button>
 </form>
 
+<h2>Schedule calls</h2>
+<p class="muted">The callbot only phones people listed here, at the date and time you choose (India time).</p>
+<form method="post" action="{{ url_for('admin_schedule_calls') }}">
+  <label>Call type
+    <select name="call_type">
+      <option value="booking">Booking call (offer them a slot)</option>
+      <option value="reminder">Reminder call (confirm their booking)</option>
+    </select>
+  </label>
+  <label>Date <input type="date" name="call_date" required></label>
+  <label>Time <input type="time" name="call_time" value="10:00" required></label>
+  <label>Language (for new people)
+    <select name="language">
+      <option>English</option><option>Hindi</option><option>Kannada</option>
+      <option>Telugu</option><option>Tamil</option>
+    </select>
+  </label>
+  <label>People, one per line: name, phone
+    <textarea name="people" rows="5" required
+      placeholder="Ravi Kumar, 9845012345&#10;Sita, 9000000002"
+      style="width:100%;max-width:360px;box-sizing:border-box;padding:8px"></textarea>
+  </label>
+  <button type="submit">Schedule calls</button>
+</form>
+
+<h2>Scheduled calls</h2>
+{% if scheduled %}
+<table>
+  <tr><th>Person</th><th>Phone</th><th>Type</th><th>When</th><th>Status</th><th>Result</th><th></th></tr>
+  {% for c in scheduled %}
+  <tr>
+    <td>{{ c.name }}</td><td>{{ c.phone }}</td><td>{{ c.call_type }}</td>
+    <td>{{ c.call_date }} {{ c.call_time }}</td><td>{{ c.status }}</td><td>{{ c.outcome or "-" }}</td>
+    <td>{% if c.status == "scheduled" %}
+      <form method="post" action="{{ url_for('admin_cancel_call', call_id=c.id) }}">
+        <button style="margin:0;padding:4px 8px">Cancel</button></form>
+    {% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No calls scheduled yet.</p>{% endif %}
+
 <h2>Call log (latest 30)</h2>
 {% if calls %}
 <table>
