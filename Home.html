@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Community Health Screening Camp</h1>
+{% if not camp %}
+  <p>No camp is open for booking yet. Please check back later.</p>
+{% else %}
+  <p><b>{{ camp.name }}</b><br>
+     {{ camp.location }}<br>
+     <span class="muted">{{ camp.start_date }} to {{ camp.end_date }}</span></p>
+
+  {% if not grouped %}
+    <p>All slots are full.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('book') }}">
+    <label>Full name <input name="name" required></label>
+    <label>Phone (10 digits) <input name="phone" required inputmode="numeric"></label>
+    <label>Age <input name="age" inputmode="numeric"></label>
+    <label>Language
+      <select name="language">
+        <option>English</option><option>Hindi</option><option>Kannada</option>
+        <option>Telugu</option><option>Tamil</option>
+      </select>
+    </label>
+
+    <h2>Pick a slot</h2>
+    {% for day, slots in grouped.items() %}
+      <p><b>{{ day }}</b></p>
+      <div class="slots">
+        {% for sl in slots %}
+          <label><input type="radio" name="slot_id" value="{{ sl.id }}" required style="width:auto">
+            {{ sl.slot_time }} <span class="muted">({{ sl.capacity - sl.booked }} left)</span></label>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    <button type="submit">Book my slot</button>
+  </form>
+  {% endif %}
+{% endif %}
+{% endblock %}

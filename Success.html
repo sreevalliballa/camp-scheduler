@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block body %}
+{% if booking %}
+  <h1>You are booked</h1>
+  <p>Date: <b>{{ booking.slot_date }}</b><br>Time: <b>{{ booking.slot_time }}</b></p>
+  <p>You will get a reminder call the day before.</p>
+{% else %}
+  <h1>Booking not found</h1>
+{% endif %}
+<p><a href="{{ url_for('home') }}">Back to home</a></p>
+{% endblock %}

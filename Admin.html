@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Organizer{% endblock %}
+{% block body %}
+<h1>Organizer dashboard</h1>
+
+{% if summary %}
+<div class="cards">
+  <span>Total seats: <b>{{ summary.total_seats }}</b></span>
+  <span>Booked: <b>{{ summary.booked }}</b></span>
+  <span>Free: <b>{{ summary.free }}</b></span>
+</div>
+{% endif %}
+
+<h2>Bookings</h2>
+{% if bookings %}
+<table>
+  <tr><th>Name</th><th>Phone</th><th>Language</th><th>Date</th><th>Time</th><th>Status</th><th></th></tr>
+  {% for b in bookings %}
+  <tr>
+    <td>{{ b.name }}</td><td>{{ b.phone }}</td><td>{{ b.language }}</td>
+    <td>{{ b.slot_date }}</td><td>{{ b.slot_time }}</td><td>{{ b.status }}</td>
+    <td><form method="post" action="{{ url_for('admin_cancel', patient_id=b.patient_id) }}">
+        <button style="margin:0;padding:4px 8px">Cancel</button></form></td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No bookings yet.</p>{% endif %}
+
+<h2>Call log (latest 30)</h2>
+{% if calls %}
+<table>
+  <tr><th>Name</th><th>Type</th><th>Result</th><th>Notes</th><th>When</th></tr>
+  {% for c in calls %}
+  <tr><td>{{ c.name }}</td><td>{{ c.call_type }}</td><td>{{ c.outcome }}</td>
+      <td>{{ c.notes }}</td><td>{{ c.created_at }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">No calls yet.</p>{% endif %}
+
+<h2>Create a new camp</h2>
+<form method="post" action="{{ url_for('create_camp') }}">
+  <label>Camp name <input name="name" required></label>
+  <label>Location <input name="location" required></label>
+  <label>Start date <input type="date" name="start_date" required></label>
+  <label>End date <input type="date" name="end_date" required></label>
+  <label>Day starts <input type="time" name="day_start" value="09:00"></label>
+  <label>Day ends <input type="time" name="day_end" value="13:00"></label>
+  <label>Slot length (minutes) <input type="number" name="slot_minutes" value="30"></label>
+  <label>People per slot <input type="number" name="capacity" value="3"></label>
+  <button type="submit">Create camp</button>
+</form>
+{% endblock %}
