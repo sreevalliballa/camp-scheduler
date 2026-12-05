@@ -28,10 +28,12 @@
   <header class="topbar">
     <a class="brand" href="{{ url_for('home') }}">Community Health Camp</a>
     <nav>
-      {% if request.path.startswith('/admin') %}
+      {% if session.get('is_admin') %}
+        <a class="staff" href="{{ url_for('admin') }}">Dashboard</a>
         <a class="staff" href="{{ url_for('home') }}">Public site</a>
+        <a class="staff" href="{{ url_for('logout') }}">Log out</a>
       {% else %}
-        <a class="staff" href="{{ url_for('admin') }}">Staff Login</a>
+        <a class="staff" href="{{ url_for('login') }}">Staff Login</a>
       {% endif %}
     </nav>
   </header>

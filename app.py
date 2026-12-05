@@ -4,6 +4,7 @@ Run:  python app.py
 Public page:  /          (patients book here)
 Organizer:    /admin     (asks for password)
 """
+import hmac
 import os
 import re
 from functools import wraps
@@ -21,6 +22,7 @@ if not app.secret_key:
     raise RuntimeError("SECRET_KEY is missing. Add SECRET_KEY=<random text> to your .env file.")
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"   # stops other websites sending requests as you
 
 s.init_db()
 
@@ -54,15 +56,35 @@ def group_by_date(slots):
 def admin_required(f):
     @wraps(f)
     def wrapper(*args, **kwargs):
-        auth = request.authorization
-        ok = (ADMIN_PASSWORD != "" and auth
-              and auth.username == ADMIN_USER
-              and auth.password == ADMIN_PASSWORD)
-        if not ok:
-            return Response("Login required", 401,
-                            {"WWW-Authenticate": 'Basic realm="Organizer"'})
+        if not session.get("is_admin"):
+            return redirect(url_for("login"))
         return f(*args, **kwargs)
     return wrapper
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("is_admin"):
+        return redirect(url_for("admin"))
+    if request.method == "POST":
+        user = request.form.get("username", "")
+        pw = request.form.get("password", "")
+        if ADMIN_PASSWORD == "":
+            flash("The admin password is not set on the server (ADMIN_PASSWORD in .env).")
+        elif (hmac.compare_digest(user.encode(), ADMIN_USER.encode())
+              and hmac.compare_digest(pw.encode(), ADMIN_PASSWORD.encode())):
+            session["is_admin"] = True
+            return redirect(url_for("admin"))
+        else:
+            flash("Wrong username or password.")
+    return render_template("login.html")
+
+
+@app.route("/logout")
+def logout():
+    session.pop("is_admin", None)
+    flash("You are logged out.")
+    return redirect(url_for("home"))
 
 
 # ---------- patient pages ----------
