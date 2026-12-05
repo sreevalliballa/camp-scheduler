@@ -1,3 +1,4 @@
 .env
 camp.db
 __pycache__/.env
+.env
