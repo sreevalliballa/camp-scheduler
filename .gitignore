@@ -1,5 +1,4 @@
 .env
-camp.db
-__pycache__/.env
-.env
-.env
+*.db
+__pycache__/
+.venv/
