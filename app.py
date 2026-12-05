@@ -10,13 +10,15 @@ from functools import wraps
 
 from dotenv import load_dotenv
 from flask import (Flask, render_template, request, redirect,
-                   url_for, Response, flash)
+                   url_for, Response, flash, session)
 
 import scheduler as s
 
 load_dotenv()
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "change-this-in-env")
+app.secret_key = os.getenv("SECRET_KEY")
+if not app.secret_key:
+    raise RuntimeError("SECRET_KEY is missing. Add SECRET_KEY=<random text> to your .env file.")
 ADMIN_USER = os.getenv("ADMIN_USER", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 
@@ -98,12 +100,14 @@ def book():
         flash(msg)
         return redirect(url_for("home"))
     s.log_call(pid, "booking", "booked_via_website", "")
-    return redirect(url_for("success", patient_id=pid))
+    session["patient_id"] = pid
+    return redirect(url_for("success"))
 
 
-@app.route("/success/<int:patient_id>")
-def success(patient_id):
-    booking = s.get_active_booking(patient_id)
+@app.route("/success")
+def success():
+    patient_id = session.get("patient_id")
+    booking = s.get_active_booking(patient_id) if patient_id else None
     return render_template("success.html", booking=booking)
 
 
@@ -131,8 +135,11 @@ def admin():
         ORDER BY c.id DESC LIMIT 30
     """).fetchall()
     conn.close()
+    people = s.get_all_patients()
+    waiting = len([x for x in people if not x["slot_date"]])
     return render_template("admin.html", camp=camp, summary=summary,
-                           bookings=bookings, calls=calls)
+                           bookings=bookings, calls=calls,
+                           people=people, waiting=waiting)
 
 
 @app.route("/admin/create-camp", methods=["POST"])
@@ -157,5 +164,27 @@ def admin_cancel(patient_id):
     return redirect(url_for("admin"))
 
 
+@app.route("/admin/add-patient", methods=["POST"])
+@admin_required
+def admin_add_patient():
+    name = request.form.get("name", "").strip()
+    phone = clean_phone(request.form.get("phone"))
+    age = request.form.get("age", "").strip()
+    language = request.form.get("language", "English")
+
+    if not name:
+        flash("Please enter a name.")
+    elif not phone:
+        flash("Phone number looks wrong. Enter 10 digits.")
+    elif age and not age.isdigit():
+        flash("Age must be a number.")
+    elif s.get_patient_by_phone(phone):
+        flash("That phone number is already registered.")
+    else:
+        s.register_patient(name, phone, int(age) if age else None, language)
+        flash(f"{name} added. They are waiting for a slot.")
+    return redirect(url_for("admin"))
+
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=True) 
+    app.run(host="0.0.0.0", port=5000, debug=os.getenv("FLASK_DEBUG") == "1") 

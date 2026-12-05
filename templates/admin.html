@@ -8,23 +8,44 @@
   <span>Total seats: <b>{{ summary.total_seats }}</b></span>
   <span>Booked: <b>{{ summary.booked }}</b></span>
   <span>Free: <b>{{ summary.free }}</b></span>
+  <span>Registered: <b>{{ people|length }}</b></span>
+  <span>Waiting for a slot: <b>{{ waiting }}</b></span>
 </div>
 {% endif %}
 
-<h2>Bookings</h2>
-{% if bookings %}
+<h2>Registered people ({{ people|length }})</h2>
+{% if people %}
 <table>
-  <tr><th>Name</th><th>Phone</th><th>Language</th><th>Date</th><th>Time</th><th>Status</th><th></th></tr>
-  {% for b in bookings %}
+  <tr><th>Name</th><th>Phone</th><th>Age</th><th>Language</th><th>Slot</th><th>Status</th><th></th></tr>
+  {% for p in people %}
   <tr>
-    <td>{{ b.name }}</td><td>{{ b.phone }}</td><td>{{ b.language }}</td>
-    <td>{{ b.slot_date }}</td><td>{{ b.slot_time }}</td><td>{{ b.status }}</td>
-    <td><form method="post" action="{{ url_for('admin_cancel', patient_id=b.patient_id) }}">
-        <button style="margin:0;padding:4px 8px">Cancel</button></form></td>
+    <td>{{ p.name }}</td><td>{{ p.phone }}</td><td>{{ p.age or "-" }}</td><td>{{ p.language }}</td>
+    {% if p.slot_date %}
+      <td>{{ p.slot_date }} {{ p.slot_time }}</td><td>{{ p.status }}</td>
+      <td><form method="post" action="{{ url_for('admin_cancel', patient_id=p.patient_id) }}">
+          <button style="margin:0;padding:4px 8px">Cancel</button></form></td>
+    {% else %}
+      <td>-</td><td><b>waiting for a slot</b></td><td></td>
+    {% endif %}
   </tr>
   {% endfor %}
 </table>
-{% else %}<p class="muted">No bookings yet.</p>{% endif %}
+{% else %}<p class="muted">Nobody registered yet.</p>{% endif %}
+
+<h2>Add a person</h2>
+<p class="muted">For people who cannot use the website. They are added to the waiting list.</p>
+<form method="post" action="{{ url_for('admin_add_patient') }}">
+  <label>Full name <input name="name" required></label>
+  <label>Phone (10 digits) <input name="phone" required inputmode="numeric"></label>
+  <label>Age <input name="age" inputmode="numeric"></label>
+  <label>Language
+    <select name="language">
+      <option>English</option><option>Hindi</option><option>Kannada</option>
+      <option>Telugu</option><option>Tamil</option>
+    </select>
+  </label>
+  <button type="submit">Add person</button>
+</form>
 
 <h2>Call log (latest 30)</h2>
 {% if calls %}

@@ -263,3 +263,25 @@ def camp_summary(camp_id):
     conn.close()
     total, booked = row["total"] or 0, row["booked"] or 0
     return {"total_seats": total, "booked": booked, "free": total - booked}
+
+
+# ---------- ADMIN: WHO IS REGISTERED ----------
+
+def get_all_patients():
+    """Everyone registered, newest first, with their active booking if they have one."""
+    conn = get_conn()
+    rows = conn.execute("""
+        SELECT p.id AS patient_id, p.name, p.phone, p.age, p.language,
+               s.slot_date, s.slot_time, b.status
+        FROM patients p
+        LEFT JOIN bookings b ON b.patient_id = p.id AND b.status IN ('booked','confirmed')
+        LEFT JOIN slots s ON s.id = b.slot_id
+        ORDER BY p.id DESC
+    """).fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_unbooked_patients():
+    """Registered people with no active booking. The booking callbot will call these."""
+    return [p for p in get_all_patients() if not p["slot_date"]]
