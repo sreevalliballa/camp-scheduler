@@ -17,9 +17,25 @@
     th, td { border-bottom: 1px solid #ddd; text-align: left; padding: 6px; }
     .cards span { display: inline-block; background: #eef; padding: 8px 14px; border-radius: 6px; margin-right: 8px; }
     .muted { color: #666; }
+    .topbar { display: flex; justify-content: space-between; align-items: center;
+              border-bottom: 1px solid #ddd; padding-bottom: 10px; margin-bottom: 8px; }
+    .topbar a { text-decoration: none; color: #222; }
+    .topbar .brand { font-weight: 700; }
+    .topbar .staff { border: 1px solid #bbb; padding: 6px 12px; border-radius: 6px; }
   </style>
 </head>
 <body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('home') }}">Community Health Camp</a>
+    <nav>
+      {% if request.path.startswith('/admin') %}
+        <a class="staff" href="{{ url_for('home') }}">Public site</a>
+      {% else %}
+        <a class="staff" href="{{ url_for('admin') }}">Staff Login</a>
+      {% endif %}
+    </nav>
+  </header>
+
   {% with msgs = get_flashed_messages() %}
     {% for m in msgs %}<div class="flash">{{ m }}</div>{% endfor %}
   {% endwith %}
