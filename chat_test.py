@@ -3,7 +3,7 @@ Test the callbot by typing. No phone, no Twilio.
   python chat_test.py booking
   python chat_test.py reminder
 You play the patient. Type 'quit' to stop.
-Needs ANTHROPIC_API_KEY in your .env file.
+Needs GEMINI_API_KEY (or ANTHROPIC_API_KEY) in your .env file.
 """
 import sys
 from datetime import date, timedelta

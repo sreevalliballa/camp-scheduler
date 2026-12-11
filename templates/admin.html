@@ -80,7 +80,7 @@
   <tr>
     <td>{{ c.name }}</td><td>{{ c.phone }}</td><td>{{ c.call_type }}</td>
     <td>{{ c.call_date }} {{ c.call_time }}</td><td>{{ c.status }}</td><td>{{ c.outcome or "-" }}</td>
-    <td>{% if c.status == "scheduled" %}
+    <td>{% if c.status in ("scheduled", "in_progress") %}<a href="{{ url_for('demo_call.page', call_id=c.id) }}">Demo call</a> {% endif %}{% if c.status == "scheduled" %}<form method="post" style="display:inline" action="{{ url_for('phone_call.dial', call_id=c.id) }}"><button>Phone call</button></form>{% endif %}{% if c.status == "scheduled" %}
       <form method="post" action="{{ url_for('admin_cancel_call', call_id=c.id) }}">
         <button style="margin:0;padding:4px 8px">Cancel</button></form>
     {% endif %}</td>

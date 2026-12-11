@@ -1,3 +1,4 @@
+import requests
 """
 Callbot brain. Works on TEXT, so you can test it by typing.
 The phone layer (Twilio) will only pass speech text in and read the reply out.
@@ -23,13 +24,87 @@ MAX_TURNS = 8
 MAX_SLOTS_SHOWN = 12
 
 
-def ask_llm(system, messages):
-    """Send the chat to Claude and return its text. Tests replace this function."""
+def _provider():
+    """Which AI service to use. LLM_PROVIDER=gemini or anthropic forces one, otherwise whichever key exists."""
+    want = os.getenv("LLM_PROVIDER", "").strip().lower()
+    has_gemini = bool(os.getenv("GEMINI_API_KEY"))
+    has_claude = bool(os.getenv("ANTHROPIC_API_KEY"))
+    if want == "gemini":
+        return "gemini" if has_gemini else None
+    if want == "anthropic":
+        return "anthropic" if has_claude else None
+    if has_gemini:
+        return "gemini"
+    if has_claude:
+        return "anthropic"
+    return None
+
+
+def brain_ready():
+    """Is an AI key set up? Returns (True, empty text) or (False, what to do about it)."""
+    if _provider():
+        return True, ""
+    return False, ("No AI key found. Add GEMINI_API_KEY=... to your .env file "
+                   "(or ANTHROPIC_API_KEY), then restart the app.")
+
+
+def _gemini_error(resp):
+    try:
+        return resp.json().get("error", {}).get("message", "") or resp.text[:200]
+    except Exception:
+        return resp.text[:200]
+
+
+def _ask_gemini(system, messages):
+    """Chat with Google Gemini. Sends only the basics."""
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    contents = []
+    for m in messages:
+        role = "model" if m.get("role") == "assistant" else "user"
+        contents.append({"role": role, "parts": [{"text": str(m.get("content", ""))}]})
+    if not contents or contents[0]["role"] != "user":
+        contents.insert(0, {"role": "user", "parts": [{"text": "(the call has started)"}]})
+    body = {"systemInstruction": {"parts": [{"text": system}]}, "contents": contents}
+    headers = {"x-goog-api-key": os.getenv("GEMINI_API_KEY", ""),
+               "Content-Type": "application/json"}
+    try:
+        resp = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent",
+            headers=headers, json=body, timeout=30)
+    except requests.RequestException:
+        raise RuntimeError("Could not reach Gemini. Check the internet connection.")
+    if resp.status_code != 200:
+        detail = _gemini_error(resp)
+        if resp.status_code in (400, 401, 403) and "key" in detail.lower():
+            raise RuntimeError("Gemini rejected the key. Check GEMINI_API_KEY in .env.")
+        if resp.status_code == 429:
+            raise RuntimeError("Gemini says: " + detail + " (you may have hit the free limit.)")
+        if resp.status_code == 404:
+            raise RuntimeError("Gemini says: " + detail + " Set GEMINI_MODEL in .env to a model your key can use.")
+        raise RuntimeError(f"Gemini returned {resp.status_code}: {detail}")
+    data = resp.json()
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        return "".join(x.get("text", "") for x in parts).strip()
+    except (KeyError, IndexError):
+        raise RuntimeError("Gemini gave no answer (it may have blocked the reply).")
+
+def _ask_claude(system, messages):
     import anthropic
     client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from the environment
     resp = client.messages.create(model=MODEL, max_tokens=300,
                                   system=system, messages=messages)
     return resp.content[0].text
+
+
+def ask_llm(system, messages):
+    """Send the chat to the AI and return its text. Tests replace the llm function below."""
+    provider = _provider()
+    if provider == "gemini":
+        return _ask_gemini(system, messages)
+    if provider == "anthropic":
+        return _ask_claude(system, messages)
+    raise RuntimeError(brain_ready()[1])
 
 
 llm = ask_llm  # the session calls this
@@ -94,7 +169,7 @@ class CallSession:
 
         return f"""You are a phone assistant for a community health screening camp.
 You speak to {self.patient['name']}. Reply in {self.patient['language'] or 'English'}.
-Today is {date.today().strftime('%A %d %B %Y')}.
+Today is {s.now_ist().strftime('%A %d %B %Y')}.
 Camp: {self._camp_text()}
 Person's current booking: {current_text}
 

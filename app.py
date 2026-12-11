@@ -257,5 +257,11 @@ def admin_cancel_call(call_id):
     return redirect(url_for("admin"))
 
 
+from demo_call import bp as demo_bp   # browser demo of the callbot
+app.register_blueprint(demo_bp)
+
+from twilio_call import bp as phone_bp
+app.register_blueprint(phone_bp)
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000, debug=os.getenv("FLASK_DEBUG") == "1") 

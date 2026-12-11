@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Callbot demo{% endblock %}
+{% block body %}
+<h1>Callbot demo</h1>
+<p class="muted">
+  You play <b>{{ call.name }}</b> ({{ call.phone }}, {{ call.language or "English" }}).
+  Call type: <b>{{ call.call_type }}</b>. The bot books, confirms or cancels in the real database.
+</p>
+
+<style>
+  .chat { border: 1px solid #ddd; border-radius: 8px; padding: 12px; min-height: 160px;
+          max-height: 340px; overflow-y: auto; margin: 12px 0; background: #fafafa; }
+  .line { margin: 6px 0; padding: 8px 10px; border-radius: 8px; max-width: 85%; }
+  .line.bot { background: #e8f0fe; }
+  .line.you { background: #e6f4ea; margin-left: auto; }
+  .line.note { background: none; color: #666; font-style: italic; max-width: 100%; }
+  #status { min-height: 1.4em; margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .row input { flex: 1; min-width: 200px; padding: 8px; }
+</style>
+
+<div id="log" class="chat" aria-live="polite"></div>
+<div id="status" class="muted">Ready. Click Start call.</div>
+
+<div class="row">
+  <button id="startBtn" type="button">Start call</button>
+  <button id="hangBtn" type="button" disabled>Hang up</button>
+  <button id="micBtn" type="button" disabled>Speak</button>
+</div>
+
+<div class="row" id="typedRow">
+  <input id="typedText" placeholder="Or type your answer here" autocomplete="off" disabled>
+  <button id="sendBtn" type="button" disabled>Send</button>
+</div>
+
+<p class="muted" id="micHelp"></p>
+<p><a href="{{ url_for('admin') }}">Back to dashboard</a></p>
+
+<script>
+const CALL_ID = {{ call.id }};
+const LANG_NAME = {{ (call.language or "English")|tojson }};
+const SPEECH_LANG = {{ speech_lang|tojson }};
+const OUTCOMES = {
+  booked: "Slot booked", rescheduled: "Booking moved to a new slot", confirmed: "Booking confirmed",
+  cancelled: "Booking cancelled", no_decision: "No decision, someone should follow up",
+  hung_up: "Call dropped before the end"
+};
+
+const logEl = document.getElementById("log");
+const statusEl = document.getElementById("status");
+const startBtn = document.getElementById("startBtn");
+const hangBtn = document.getElementById("hangBtn");
+const micBtn = document.getElementById("micBtn");
+const typedText = document.getElementById("typedText");
+const sendBtn = document.getElementById("sendBtn");
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+let token = null, active = false, turn = 0, recog = null, currentAudio = null;
+
+if (!SR) {
+  document.getElementById("micHelp").textContent =
+    "Voice input works in Chrome or Edge. In this browser, type your answers instead.";
+}
+
+function addLine(kind, text) {
+  const d = document.createElement("div");
+  d.className = "line " + kind;
+  d.textContent = (kind === "bot" ? "Bot: " : kind === "you" ? "You: " : "") + text;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function setStatus(t) { statusEl.textContent = t; }
+function setInputs(on) {
+  typedText.disabled = !on; sendBtn.disabled = !on; micBtn.disabled = !on || !SR;
+}
+
+async function api(path, body) {
+  const r = await fetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body || {})
+  });
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || ("Error " + r.status));
+  return data;
+}
+
+function browserSpeak(text) {
+  return new Promise((resolve) => {
+    if (!("speechSynthesis" in window)) { resolve(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = SPEECH_LANG;
+    u.onend = () => resolve();
+    u.onerror = () => resolve();
+    window.speechSynthesis.speak(u);
+  });
+}
+
+async function speak(text) {
+  try {
+    const r = await fetch("/admin/tts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text, language: LANG_NAME })
+    });
+    if (!r.ok) throw new Error("tts " + r.status);
+    const url = URL.createObjectURL(await r.blob());
+    await new Promise((resolve, reject) => {
+      currentAudio = new Audio(url);
+      currentAudio.onended = () => { URL.revokeObjectURL(url); resolve(); };
+      currentAudio.onerror = () => reject(new Error("audio"));
+      currentAudio.play().catch(reject);
+    });
+  } catch (e) {
+    await browserSpeak(text);   // no ElevenLabs voice available: use the browser's own voice
+  }
+}
+
+function stopListening() {
+  if (recog) { try { recog.abort(); } catch (e) {} recog = null; }
+}
+
+function listen() {
+  return new Promise((resolve) => {
+    if (!SR) { resolve(null); return; }
+    const rec = new SR();
+    rec.lang = SPEECH_LANG;
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    let heard = null;
+    rec.onresult = (e) => { heard = e.results[0][0].transcript; };
+    rec.onerror = (e) => {
+      if (e.error === "not-allowed") setStatus("Microphone is blocked. Allow it in the browser, or type your answer.");
+    };
+    rec.onend = () => { if (recog === rec) recog = null; resolve(heard); };
+    recog = rec;
+    try { rec.start(); } catch (e) { resolve(null); }
+  });
+}
+
+async function botSays(reply, done, outcome) {
+  addLine("bot", reply);
+  setStatus("Bot is speaking...");
+  await speak(reply);
+  if (done) { finish(outcome); return; }
+  if (active) await userTurn();
+}
+
+async function userTurn() {
+  const mine = ++turn;
+  setInputs(true);
+  if (!SR) { setStatus("Type your answer below."); typedText.focus(); return; }
+  for (let i = 0; i < 2; i++) {
+    if (!active || mine !== turn) return;
+    setStatus("Listening... speak now");
+    const heard = await listen();
+    if (!active || mine !== turn) return;
+    if (heard) { await sendUser(heard); return; }
+  }
+  setStatus("I could not hear you. Press Speak again, or type your answer.");
+}
+
+async function sendUser(text) {
+  if (!active || !text) return;
+  turn++;                      // cancels any listening that is still running
+  stopListening();
+  setInputs(false);
+  addLine("you", text);
+  setStatus("Bot is thinking...");
+  try {
+    const d = await api("/admin/demo-call/" + CALL_ID + "/turn", { token: token, text: text });
+    await botSays(d.reply, d.done, d.outcome);
+  } catch (e) {
+    setStatus("Error: " + e.message);
+    if (active) setInputs(true);
+  }
+}
+
+function finish(outcome) {
+  active = false; turn++;
+  stopListening();
+  setInputs(false);
+  hangBtn.disabled = true;
+  const text = OUTCOMES[outcome] || outcome || "Call ended";
+  addLine("note", "Call ended. Result: " + text);
+  setStatus("Call ended. Result: " + text + ". Check the dashboard to see it recorded.");
+}
+
+startBtn.onclick = async () => {
+  startBtn.disabled = true;
+  setStatus("Calling...");
+  try {
+    const d = await api("/admin/demo-call/" + CALL_ID + "/start");
+    token = d.token; active = true; hangBtn.disabled = false;
+    await botSays(d.reply, false);
+  } catch (e) {
+    setStatus("Could not start: " + e.message);
+    startBtn.disabled = false;
+  }
+};
+
+hangBtn.onclick = async () => {
+  if (!active) return;
+  active = false; turn++;
+  stopListening();
+  if (currentAudio) currentAudio.pause();
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  setInputs(false);
+  hangBtn.disabled = true;
+  try { await api("/admin/demo-call/" + CALL_ID + "/hangup", { token: token }); } catch (e) {}
+  addLine("note", "You hung up.");
+  setStatus("Call ended (hung up).");
+};
+
+micBtn.onclick = () => { if (active) userTurn(); };
+sendBtn.onclick = () => { const t = typedText.value.trim(); typedText.value = ""; sendUser(t); };
+typedText.addEventListener("keydown", (e) => { if (e.key === "Enter") sendBtn.click(); });
+</script>
+{% endblock %}

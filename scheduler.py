@@ -253,7 +253,7 @@ def get_bookings_for_date(slot_date):
 
 
 def get_tomorrows_reminders():
-    tomorrow = (date.today() + timedelta(days=1)).isoformat()
+    tomorrow = (now_ist().date() + timedelta(days=1)).isoformat()
     return get_bookings_for_date(tomorrow)
 
 
