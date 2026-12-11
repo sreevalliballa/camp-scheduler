@@ -4,7 +4,7 @@ from functools import wraps
 from xml.sax.saxutils import escape
 
 import requests
-from flask import Blueprint, Response, jsonify, redirect, request, url_for
+from flask import Blueprint, Response, flash, jsonify, redirect, request, url_for
 
 import callbot
 import scheduler as s
@@ -20,7 +20,11 @@ VOICES = {"English": "Google.en-IN-Standard-A", "Hindi": "Google.hi-IN-Standard-
 
 
 def _base():
-    return os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+    url = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
+    if not url and os.getenv("CODESPACE_NAME"):     # GitHub Codespaces: port 5000 must be set to Public
+        domain = os.getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+        url = f"https://{os.getenv('CODESPACE_NAME')}-5000.{domain}"
+    return url
 
 
 def _valid():
@@ -52,7 +56,7 @@ def _say(text, entry):
 
 
 def _gather(call_id, text, entry):
-    return (f'<Gather input="speech" language="{entry["speech"]}" speechTimeout="auto" timeout="6" '
+    return (f'<Gather input="speech" language="{entry["speech"]}" speechTimeout="auto" timeout="6" actionOnEmptyResult="true" '
             f'action="{_base()}/twilio/turn/{call_id}" method="POST">{_say(text, entry)}</Gather>')
 
 
@@ -68,28 +72,38 @@ def _e164(phone):
     return "+91" + p if len(p) == 10 else "+" + p
 
 
+def _back(msg):
+    flash(msg)
+    return redirect(url_for("admin"))
+
+
 @bp.route("/admin/phone-call/<int:call_id>/dial", methods=["POST"])
 @admin_only
 def dial(call_id):
     sid, tok, frm = (os.getenv("TWILIO_ACCOUNT_SID"), os.getenv("TWILIO_AUTH_TOKEN"),
                      os.getenv("TWILIO_PHONE_NUMBER"))
-    if not (sid and tok and frm and _base()):
-        return "Missing TWILIO_* or PUBLIC_BASE_URL in .env", 400
+    missing = [k for k, v in (("TWILIO_ACCOUNT_SID", sid), ("TWILIO_AUTH_TOKEN", tok),
+                              ("TWILIO_PHONE_NUMBER", frm)) if not v]
+    if missing:
+        return _back("Missing in .env: " + ", ".join(missing))
+    if not _base():
+        return _back("No public address. In the Codespace Ports tab set port 5000 to Public, "
+                     "or put PUBLIC_BASE_URL=https://... in .env.")
     call = _get_call(call_id)
     if not call:
-        return "Call not found", 404
+        return _back("Call not found.")
     if call["status"] != "scheduled":
-        return f"This call is already {call['status']}.", 400
+        return _back(f"This call is already {call['status']}.")
     ready, why = callbot.brain_ready()
     if not ready:
-        return why, 400
+        return _back(why)
     camp = _latest_camp()
     if not camp:
-        return "Create a camp first.", 400
+        return _back("Create a camp first.")
     if call["call_type"] == "reminder" and not s.get_active_booking(call["patient_id"]):
-        return "This person has no booking to remind about.", 400
+        return _back("This person has no booking to remind about.")
     if not s.claim_call(call_id):
-        return "Someone else just started this call.", 409
+        return _back("Someone else just started this call.")
     try:
         sess = callbot.CallSession(call["patient_id"], call["call_type"], camp["id"])
         opening = sess.opening()
@@ -103,12 +117,16 @@ def dial(call_id):
                   "StatusCallback": f"{_base()}/twilio/status/{call_id}",
                   "StatusCallbackEvent": "completed"}, timeout=20)
         if r.status_code >= 300:
-            raise RuntimeError(f"Twilio {r.status_code}: {r.text[:300]}")
+            try:
+                reason = r.json().get("message", r.text[:300])
+            except Exception:
+                reason = r.text[:300]
+            raise RuntimeError(f"Twilio refused: {reason}")
     except Exception as e:
         PHONE.pop(call_id, None)
-        s.finish_scheduled_call(call_id, "failed", "hung_up")
-        return f"Could not place the call: {type(e).__name__}: {e}", 502
-    return redirect(url_for("admin"))
+        s.release_call(call_id)          # the phone never rang, so allow another try
+        return _back(f"Could not place the call: {e}")
+    return _back(f"Calling {call['name']}. Answer your phone, then refresh this page to see the result.")
 
 
 @bp.route("/twilio/voice/<int:call_id>", methods=["POST"])
@@ -151,8 +169,14 @@ def turn(call_id):
 @bp.route("/twilio/status/<int:call_id>", methods=["POST"])
 @twilio_only
 def status(call_id):
+    reason = {"no-answer": "no_answer", "busy": "busy", "failed": "no_answer",
+              "canceled": "no_answer"}.get(request.form.get("CallStatus", ""), "hung_up")
     e = PHONE.pop(call_id, None)
     if e:   # call ended (no answer, busy, hung up) before the bot finished
-        e["session"].hang_up_early("hung_up")
-        s.finish_scheduled_call(call_id, "failed", "hung_up")
+        e["session"].hang_up_early(reason)
+        s.finish_scheduled_call(call_id, "failed", reason)
+    else:   # bot already finished, or the app restarted mid-call and lost it
+        call = _get_call(call_id)
+        if call and call["status"] == "in_progress":
+            s.finish_scheduled_call(call_id, "failed", "app_restarted")
     return "", 204

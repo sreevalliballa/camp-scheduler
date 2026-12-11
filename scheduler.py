@@ -394,6 +394,15 @@ def claim_call(call_id):
     return cur.rowcount == 1
 
 
+def release_call(call_id):
+    """Put a call that never actually rang back to 'scheduled' so it can be tried again."""
+    conn = get_conn()
+    conn.execute("UPDATE scheduled_calls SET status='scheduled', outcome=NULL WHERE id=? AND status='in_progress'",
+                 (call_id,))
+    conn.commit()
+    conn.close()
+
+
 def finish_scheduled_call(call_id, status, outcome=""):
     """Record how a call ended. status: done / failed."""
     conn = get_conn()
