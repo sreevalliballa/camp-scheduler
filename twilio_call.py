@@ -13,10 +13,10 @@ from demo_call import admin_only, _get_call, _latest_camp, SPEECH_LANGS, DONE_OU
 bp = Blueprint("phone_call", __name__)
 PHONE = {}   # call_id -> {"session", "opening", "lang", "voice_lang", "misses"}
 
-# Twilio voice names. Kannada/Telugu/Tamil names are my best guess: test them.
-VOICES = {"English": "Google.en-IN-Standard-A", "Hindi": "Google.hi-IN-Standard-A",
-          "Kannada": "Google.kn-IN-Standard-A", "Telugu": "Google.te-IN-Standard-A",
-          "Tamil": "Google.ta-IN-Standard-A"}
+# Twilio voice names, taken from Twilio's voice list.
+# To use a different voice, set TWILIO_VOICE_ENGLISH / TWILIO_VOICE_TELUGU / TWILIO_VOICE_KANNADA in .env.
+VOICES = {"English": "Google.en-IN-Standard-E", "Telugu": "Google.te-IN-Standard-C",
+          "Kannada": "Google.kn-IN-Standard-A"}
 
 
 def _base():
@@ -29,6 +29,8 @@ def _base():
 
 def _valid():
     token = os.getenv("TWILIO_AUTH_TOKEN", "")
+    if not token:
+        return False              # never trust a signature made with an empty key
     data = _base() + request.path + "".join(k + request.form[k] for k in sorted(request.form))
     mac = hmac.new(token.encode(), data.encode(), hashlib.sha1).digest()
     return hmac.compare_digest(base64.b64encode(mac).decode(),
@@ -157,7 +159,7 @@ def turn(call_id):
     except Exception as ex:
         print(f"[phone] bot error: {type(ex).__name__}: {ex}")
         PHONE.pop(call_id, None)
-        s.finish_scheduled_call(call_id, "failed", "hung_up")
+        s.finish_scheduled_call(call_id, "failed", "bot_error")
         return _xml(_say("Sorry, there was a problem. Someone will call you back.", e) + "<Hangup/>")
     if sess.done:
         _close(call_id, sess)
@@ -169,8 +171,8 @@ def turn(call_id):
 @bp.route("/twilio/status/<int:call_id>", methods=["POST"])
 @twilio_only
 def status(call_id):
-    reason = {"no-answer": "no_answer", "busy": "busy", "failed": "no_answer",
-              "canceled": "no_answer"}.get(request.form.get("CallStatus", ""), "hung_up")
+    reason = {"no-answer": "no_answer", "busy": "busy", "failed": "call_failed",
+              "canceled": "canceled"}.get(request.form.get("CallStatus", ""), "hung_up")
     e = PHONE.pop(call_id, None)
     if e:   # call ended (no answer, busy, hung up) before the bot finished
         e["session"].hang_up_early(reason)

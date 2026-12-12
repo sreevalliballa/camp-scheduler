@@ -57,7 +57,7 @@ def _gemini_error(resp):
 
 def _ask_gemini(system, messages):
     """Chat with Google Gemini. Sends only the basics."""
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     contents = []
     for m in messages:
         role = "model" if m.get("role") == "assistant" else "user"
@@ -180,6 +180,7 @@ OPEN SLOTS (you may only offer these):
 
 RULES
 - Speak in 1 or 2 SHORT sentences. This is a phone call. Ask only one thing at a time.
+- In your very first sentence, say you are an automated assistant from the camp.
 - Never invent a slot. Use only the ids above.
 - Do not give medical advice. If asked, say the doctors at the camp will help.
 - Do not cancel or book unless the person clearly agrees. When unsure, ask.

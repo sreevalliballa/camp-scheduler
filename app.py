@@ -103,7 +103,7 @@ def book():
     name = request.form.get("name", "").strip()
     phone = clean_phone(request.form.get("phone"))
     age = request.form.get("age", "").strip()
-    language = request.form.get("language", "English")
+    language = s.clean_language(request.form.get("language", "English"))
     slot_id = request.form.get("slot_id")
 
     if not name or not slot_id:
@@ -193,7 +193,7 @@ def admin_add_patient():
     name = request.form.get("name", "").strip()
     phone = clean_phone(request.form.get("phone"))
     age = request.form.get("age", "").strip()
-    language = request.form.get("language", "English")
+    language = s.clean_language(request.form.get("language", "English"))
 
     if not name:
         flash("Please enter a name.")
@@ -215,7 +215,7 @@ def admin_schedule_calls():
     call_type = request.form.get("call_type", "booking")
     call_date = request.form.get("call_date", "")
     call_time = request.form.get("call_time", "")
-    language = request.form.get("language", "English")
+    language = s.clean_language(request.form.get("language", "English"))
     lines = [ln.strip() for ln in request.form.get("people", "").splitlines() if ln.strip()]
 
     if call_type not in ("booking", "reminder"):

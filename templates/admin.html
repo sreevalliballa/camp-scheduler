@@ -40,8 +40,7 @@
   <label>Age <input name="age" inputmode="numeric"></label>
   <label>Language
     <select name="language">
-      <option>English</option><option>Hindi</option><option>Kannada</option>
-      <option>Telugu</option><option>Tamil</option>
+      <option>English</option><option>Telugu</option><option>Kannada</option>
     </select>
   </label>
   <button type="submit">Add person</button>
@@ -60,8 +59,7 @@
   <label>Time <input type="time" name="call_time" value="10:00" required></label>
   <label>Language (for new people)
     <select name="language">
-      <option>English</option><option>Hindi</option><option>Kannada</option>
-      <option>Telugu</option><option>Tamil</option>
+      <option>English</option><option>Telugu</option><option>Kannada</option>
     </select>
   </label>
   <label>People, one per line: name, phone
@@ -80,7 +78,7 @@
   <tr>
     <td>{{ c.name }}</td><td>{{ c.phone }}</td><td>{{ c.call_type }}</td>
     <td>{{ c.call_date }} {{ c.call_time }}</td><td>{{ c.status }}</td><td>{{ c.outcome or "-" }}</td>
-    <td>{% if c.status in ("scheduled", "in_progress") %}<a href="{{ url_for('demo_call.page', call_id=c.id) }}">Demo call</a> {% endif %}{% if c.status == "scheduled" %}<form method="post" style="display:inline" action="{{ url_for('phone_call.dial', call_id=c.id) }}"><button>Phone call</button></form>{% endif %}{% if c.status == "scheduled" %}
+    <td>{% if c.status in ("scheduled", "in_progress") %}<a href="{{ url_for('demo_call.page', call_id=c.id) }}">Demo call</a> {% endif %}{% if c.status == "scheduled" %}<form method="post" style="display:inline" action="{{ url_for('phone_call.dial', call_id=c.id) }}" onsubmit='return confirm("Place a real phone call to " + {{ c.name|tojson }} + "?");'><button>Phone call</button></form>{% endif %}{% if c.status == "scheduled" %}
       <form method="post" action="{{ url_for('admin_cancel_call', call_id=c.id) }}">
         <button style="margin:0;padding:4px 8px">Cancel</button></form>
     {% endif %}</td>

@@ -409,3 +409,13 @@ def finish_scheduled_call(call_id, status, outcome=""):
     conn.execute("UPDATE scheduled_calls SET status=?, outcome=? WHERE id=?", (status, outcome, call_id))
     conn.commit()
     conn.close()
+
+
+# ---------- LANGUAGES: only these three are supported ----------
+
+LANGUAGES = ("English", "Telugu", "Kannada")
+
+
+def clean_language(value):
+    """Anything that is not English, Telugu or Kannada becomes English."""
+    return value if value in LANGUAGES else "English"

@@ -28,8 +28,7 @@ MAX_SESSIONS = 50        # demo only: kept in memory, forgotten when the app res
 DONE_OUTCOMES = {"booked", "rescheduled", "confirmed", "cancelled"}
 
 # language on the patient record -> browser speech-recognition language
-SPEECH_LANGS = {"English": "en-IN", "Hindi": "hi-IN", "Kannada": "kn-IN",
-                "Telugu": "te-IN", "Tamil": "ta-IN"}
+SPEECH_LANGS = {"English": "en-IN", "Telugu": "te-IN", "Kannada": "kn-IN"}
 # Kannada and Telugu need ElevenLabs' newer v3 model; the others work with multilingual v2
 V3_LANGUAGES = {"Kannada", "Telugu"}
 DEFAULT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb"   # the example voice in ElevenLabs' docs
